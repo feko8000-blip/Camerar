@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Langit Psikedelik — Kamera AR</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #000;
+    overflow: hidden;
+    font-family: 'Segoe UI', sans-serif;
+  }
+
+  #stage {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+  }
+
+  #video-src {
+    display: none;
+  }
+
+  #output-canvas {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  #ui {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 10;
+    color: #fff;
+  }
+
+  #top-bar {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    padding: 18px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.5), transparent);
+  }
+
+  #title {
+    font-size: 15px;
+    letter-spacing: 2px;
+    font-weight: 600;
+    text-shadow: 0 1px 6px rgba(0,0,0,0.6);
+  }
+  #title .sub {
+    display: block;
+    font-size: 10px;
+    font-weight: 400;
+    opacity: 0.7;
+    letter-spacing: 1px;
+    margin-top: 2px;
+  }
+
+  #controls {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    padding: 22px 20px 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    background: linear-gradient(to top, rgba(0,0,0,0.55), transparent);
+    pointer-events: auto;
+  }
+
+  .slider-row {
+    width: 100%;
+    max-width: 360px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .slider-row label {
+    font-size: 10px;
+    letter-spacing: 1px;
+    width: 90px;
+    opacity: 0.85;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.6);
+  }
+  .slider-row input[type=range] {
+    flex: 1;
+    accent-color: #ff5fd4;
+  }
+
+  #button-row {
+    display: flex;
+    gap: 12px;
+  }
+
+  button {
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.35);
+    color: #fff;
+    padding: 12px 22px;
+    border-radius: 24px;
+    font-size: 12px;
+    letter-spacing: 1px;
+    backdrop-filter: blur(6px);
+    cursor: pointer;
+  }
+  button:active { transform: scale(0.96); }
+  #capture-btn {
+    background: rgba(255,255,255,0.9);
+    color: #000;
+    font-weight: 600;
+  }
+
+  #boot-overlay {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: #050208;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    color: #fff;
+    text-align: center;
+    padding: 24px;
+    transition: opacity 0.6s ease;
+  }
+  #boot-overlay.hide { opacity: 0; pointer-events: none; }
+  #boot-overlay h1 {
+    font-size: 20px;
+    letter-spacing: 2px;
+    background: linear-gradient(90deg, #ff5fd4, #5f9bff, #5fffd4, #fff35f, #ff5f5f);
+    background-size: 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: gradientShift 4s linear infinite;
+  }
+  @keyframes gradientShift {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 300% 50%; }
+  }
+  #boot-overlay p {
+    font-size: 12px;
+    opacity: 0.6;
+    margin-top: 10px;
+    max-width: 320px;
+    line-height: 1.6;
+  }
+  #boot-overlay button {
+    margin-top: 24px;
+  }
+
+  #error-msg {
+    color: #ff8a8a;
+    font-size: 11px;
+    margin-top: 14px;
+    max-width: 300px;
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="boot-overlay">
+  <h1>LANGIT PSIKEDELIK</h1>
+  <p>Arahkan kamera ke langit. Bagian langit akan berubah jadi gelombang warna-warni yang hidup, sementara bagian bawah (tanah, gedung, orang) tetap terlihat normal.</p>
+  <button id="start-btn">AKTIFKAN KAMERA</button>
+  <div id="error-msg"></div>
+</div>
+
+<div id="stage">
+  <video id="video-src" autoplay playsinline muted></video>
+  <canvas id="output-canvas"></canvas>
+</div>
+
+<div id="ui">
+  <div id="top-bar">
+    <div id="title">LANGIT PSIKEDELIK<span class="sub">MODE: PELANGI SATURASI PENUH</span></div>
+  </div>
+
+  <div id="controls">
+    <div class="slider-row">
+      <label>INTENSITAS</label>
+      <input type="range" id="intensity-slider" min="0" max="100" value="85">
+    </div>
+    <div class="slider-row">
+      <label>KECEPATAN</label>
+      <input type="range" id="speed-slider" min="0" max="100" value="55">
+    </div>
+    <div id="button-row">
+      <button id="flip-btn">BALIK KAMERA</button>
+      <button id="capture-btn">JEPRET</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const bootOverlay = document.getElementById('boot-overlay');
+  const startBtn = document.getElementById('start-btn');
+  const errorMsg = document.getElementById('error-msg');
+  const video = document.getElementById('video-src');
+  const canvas = document.getElementById('output-canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+  const intensitySlider = document.getElementById('intensity-slider');
+  const speedSlider = document.getElementById('speed-slider');
+  const flipBtn = document.getElementById('flip-btn');
+  const captureBtn = document.getElementById('capture-btn');
+
+  let currentFacing = 'environment';
+  let stream = null;
+  let running = false;
+  let procCanvas, procCtx;
+
+  async function startCamera(facing) {
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+      video.srcObject = stream;
+      await new Promise(res => { video.onloadedmetadata = () => { video.play(); res(); }; });
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  startBtn.addEventListener('click', async () => {
+    startBtn.disabled = true;
+    startBtn.textContent = 'MEMINTA IZIN...';
+    const ok = await startCamera(currentFacing);
+    if (ok) {
+      bootOverlay.classList.add('hide');
+      running = true;
+      resizeCanvas();
+      requestAnimationFrame(processFrame);
+    } else {
+      errorMsg.style.display = 'block';
+      errorMsg.textContent = 'Kamera tidak tersedia atau izin ditolak. Coba lagi atau periksa pengaturan browser.';
+      startBtn.disabled = false;
+      startBtn.textContent = 'COBA LAGI';
+    }
+  });
+
+  flipBtn.addEventListener('click', async () => {
+    currentFacing = currentFacing === 'environment' ? 'user' : 'environment';
+    await startCamera(currentFacing);
+  });
+
+  function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    procCanvas = document.createElement('canvas');
+    procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+  }
+  window.addEventListener('resize', () => { if (running) resizeCanvas(); });
+
+  // ---- Sky detection + psychedelic color wave ----
+  let t = 0;
+
+  function processFrame() {
+    if (!running) return;
+
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (vw === 0) { requestAnimationFrame(processFrame); return; }
+
+    // draw video into a small processing canvas for performance
+    const procW = 240;
+    const procH = Math.floor(procW * (vh / vw));
+    procCanvas.width = procW;
+    procCanvas.height = procH;
+    procCtx.drawImage(video, 0, 0, procW, procH);
+    const frame = procCtx.getImageData(0, 0, procW, procH);
+    const data = frame.data;
+
+    const intensity = intensitySlider.value / 100;
+    const speed = speedSlider.value / 100;
+    t += 0.01 + speed * 0.05;
+
+    for (let y = 0; y < procH; y++) {
+      for (let x = 0; x < procW; x++) {
+        const idx = (y * procW + x) * 4;
+        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+
+        // sky heuristic: bright + blue-ish OR very bright (overcast) + upper region weighting
+        const brightness = (r + g + b) / 3;
+        const blueDominance = b - (r + g) / 2;
+        const heightFactor = 1 - (y / procH); // top of frame weighted higher
+        let skyScore = 0;
+
+        if (brightness > 120) {
+          skyScore = Math.max(0, blueDominance / 60) * 0.6 + heightFactor * 0.4;
+          if (brightness > 190 && blueDominance < 10) {
+            // bright overcast/white sky
+            skyScore = Math.max(skyScore, heightFactor * 0.7);
+          }
+        }
+        skyScore = Math.min(1, skyScore) * heightFactor;
+
+        if (skyScore > 0.15) {
+          // Psychedelic rainbow: hue depends on position + time, full saturation
+          const hue = ((x / procW) * 360 + (y / procH) * 120 + t * 60) % 360;
+          const [pr, pg, pb] = hslToRgb(hue / 360, 1.0, 0.55);
+
+          const mix = skyScore * intensity;
+          data[idx] = r * (1 - mix) + pr * mix;
+          data[idx + 1] = g * (1 - mix) + pg * mix;
+          data[idx + 2] = b * (1 - mix) + pb * mix;
+        }
+      }
+    }
+
+    procCtx.putImageData(frame, 0, 0);
+
+    // draw upscaled processed image to full output canvas (cover fit)
+    const scale = Math.max(canvas.width / procW, canvas.height / procH);
+    const drawW = procW * scale;
+    const drawH = procH * scale;
+    const offX = (canvas.width - drawW) / 2;
+    const offY = (canvas.height - drawH) / 2;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(procCanvas, offX, offY, drawW, drawH);
+
+    requestAnimationFrame(processFrame);
+  }
+
+  function hslToRgb(h, s, l) {
+    let r, g, b;
+    if (s === 0) {
+      r = g = b = l;
+    } else {
+      const hue2rgb = (p, q, t) => {
+        if (t < 0) t += 1;
+        if (t > 1) t -= 1;
+        if (t < 1/6) return p + (q - p) * 6 * t;
+        if (t < 1/2) return q;
+        if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+        return p;
+      };
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      const p = 2 * l - q;
+      r = hue2rgb(p, q, h + 1/3);
+      g = hue2rgb(p, q, h);
+      b = hue2rgb(p, q, h - 1/3);
+    }
+    return [r * 255, g * 255, b * 255];
+  }
+
+  captureBtn.addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.download = 'langit-psikedelik-' + Date.now() + '.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  });
+})();
+</script>
+</body>
+</html>
